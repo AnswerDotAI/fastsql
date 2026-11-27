@@ -7,7 +7,7 @@ name = "fastsql"
 dynamic = ["version"]
 description = "A MiniDataAPI spec implementation for SQLAlchemy V2"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{name = "Jeremy Howard, Daniel Roy Greenfeld, and Answer.AI team", email = "info@answer.ai"}]
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']
