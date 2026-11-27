@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://answerdotai.github.io/fastsql/test_upsert.html</loc>
+    <lastmod>2026-11-27T22:56:08.673Z</lastmod>
+  </url>
+  <url>
+    <loc>https://answerdotai.github.io/fastsql/test_update.html</loc>
+    <lastmod>2026-11-27T22:56:08.191Z</lastmod>
+  </url>
+<url>
+    <loc>https://answerdotai.github.io/fastsql/index.html</loc>
+    <lastmod>2026-11-27T22:56:08.251Z</lastmod>
+  </url>
+  <url>
+    <loc>https://answerdotai.github.io/fastsql/core.html</loc>
+    <lastmod>2026-11-27T22:56:08.523Z</lastmod>
+  </url>
+<url>
+    <loc>https://answerdotai.github.io/fastsql/test_insert.html</loc>
+    <lastmod>2026-11-27T22:56:08.208Z</lastmod>
+  </url>
+<url>
+    <loc>https://answerdotai.github.io/fastsql/CHANGELOG.html</loc>
+    <lastmod>2026-11-27T22:55:49.532Z</lastmod>
+  </url>
+</urlset>
