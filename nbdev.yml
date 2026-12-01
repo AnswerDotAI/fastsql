@@ -1,9 +1,0 @@
-project:
-  output-dir: _docs
-
-website:
-  title: "fastsql"
-  site-url: "https://answerdotai.github.io/fastsql"
-  description: "A MiniDataAPI spec implementation for SQLAlchemy V2"
-  repo-branch: main
-  repo-url: "https://github.com/answerdotai/fastsql"

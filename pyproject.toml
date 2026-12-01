@@ -18,22 +18,29 @@ dependencies = ['fastcore>=1.7.1', 'sqlalchemy', 'sqlparse']
 Repository = "https://github.com/answerdotai/fastsql"
 Documentation = "https://answerdotai.github.io/fastsql"
 
-[project.entry-points.nbdev]
-fastsql = "fastsql._modidx:d"
 
+[project.entry-points.fastship]
+fastsql = "fastsql._modidx:d"
 [tool.setuptools.dynamic]
 version = {attr = "fastsql.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["fastsql"]
 
-[tool.nbdev]
-to_meta = ["export"]
-allowed_metadata_keys = ['solveit']
-allowed_cell_metadata_keys = ['solveit_ai']
-nbs_path = '.'
-recursive = false
-custom_sidebar = false
-
 [tool.chkstyle]
 skip_paths = ["_modidx.py"]
+
+[tool.fastship]
+to-meta = ["export"]
+allowed-metadata-keys = ['solveit']
+allowed-cell-metadata-keys = ['solveit_ai']
+ship-path = '.'
+recursive = false
+math = "dollars"
+title = "fastsql"
+site-url = "https://answerdotai.github.io/fastsql"
+description = "A MiniDataAPI spec implementation for SQLAlchemy V2"
+open-graph = true
+twitter-card = true
+toc = true
+exclude = ["fastsql", "db_dc.py", "test_*.ipynb", "README.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "migrations", "cat_migrations", "index_files", "chinook.sqlite*", "dist", "tags", "*.egg-info"]
