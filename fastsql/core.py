@@ -152,15 +152,13 @@ def database(path, wal=True, **kwargs) -> Any:
 
 
 # %% #9533c548
+def _column_type(c):
+    try: return c.type.python_type
+    except Exception: return str
+
+
 def _get_flds(tbl):
-    flds = []
-    for c in tbl.columns:
-        try:
-            typ = c.type.python_type
-        except Exception:
-            typ = str
-        flds.append((c.name, typ | None, field(default=UNSET)))
-    return flds
+    return [(c.name, _column_type(c) | None, field(default=UNSET)) for c in tbl.columns]
 
 
 # %% #67843a58
@@ -178,7 +176,8 @@ DBTable.dataclass = _dataclass
 
 def all_dcs(db, with_views=False, store=True, suf=""):
     "dataclasses for all objects in `db`"
-    return [o.dataclass(store=store, suf=suf) for o in list(db.t)]
+    tables = [*db.t, *db.v] if with_views else db.t
+    return [o.dataclass(store=store, suf=suf) for o in tables]
 
 
 def create_mod(db, mod_fn, with_views=False, store=True, suf=""):
@@ -260,8 +259,7 @@ def upsert(
     strict: Union[bool, Default] | None = DEFAULT,
     **kwargs,
 ) -> Any:
-    record = _process_row(record)
-    record = {**record, **kwargs}
+    record = _process_row(record) | kwargs
     if not record: return {}
     if pk == DEFAULT: pk = _pk_names(self)
     if isinstance(pk, str): pk = [pk]
@@ -275,12 +273,8 @@ def upsert(
         else:
             from sqlalchemy.dialects.postgresql import insert as dialect_insert
         ins = dialect_insert(self.table).values(**record)
-        stmt = ins.on_conflict_do_update(index_elements=pk, set_=record).returning(
-            *self.table.columns
-        )
-        row = self.conn.execute(stmt).one()
-        self.conn.commit()
-        return _row_to_obj(self, row)
+        scope = self.table.select().filter_by(**self.xtra_id).whereclause
+        return self._write_one(ins.on_conflict_do_update(index_elements=pk, set_=record, where=scope))
     if dialect in ("mysql", "mariadb"):
         from sqlalchemy.dialects.mysql import insert as dialect_insert
 
@@ -346,6 +340,11 @@ def _column(name, typ, primary=False, nullable=True, default=MISSING):
     return sa.Column(name, _sa_type(typ), primary_key=primary, nullable=nullable, **args)
 
 
+def _columns(items, pk, not_null, defaults):
+    pk, not_null, defaults = listify(pk), setify(not_null), defaults or {}
+    return [_column(k, typ, primary=k in pk, nullable=k not in not_null, default=defaults.get(k, MISSING)) for k,typ in items]
+
+
 # %% #78b0e411
 @patch
 def create(
@@ -368,21 +367,9 @@ def create(
     constraints=None,
 ):
     "Get a table object, creating in DB if needed"
-    pk = listify(pk)
-    not_null = setify(not_null)
-    defaults = defaults or {}
     flexiclass(cls)
     if name is None: name = camel2snake(cls.__name__)
-    cols = [
-        _column(
-            o.name,
-            o.type,
-            primary=o.name in pk,
-            nullable=o.name not in not_null,
-            default=defaults.get(o.name, MISSING),
-        )
-        for o in fields(cls)
-    ]
+    cols = _columns(((o.name, o.type) for o in fields(cls)), pk, not_null, defaults)
     constraints = [sa.CheckConstraint(c) for c in (constraints or [])]
     tbl = sa.Table(name, self.meta, *cols, *constraints, extend_existing=True)
     res = DBTable(tbl, self, cls)
@@ -508,31 +495,10 @@ def create(
     **kwargs,
 ):
     "Create table from column definitions passed as kwargs or columns dict"
-    if columns is None: columns = {}
-    columns = {**columns, **kwargs}
-
+    columns = {**(columns or {}), **kwargs}
     if not columns: raise ValueError("No columns specified for table creation")
-
-    if pk is None and "id" in columns:
-        pk = "id"
-    elif pk is None:
-        pk = list(columns.keys())[0]
-
-    pk = listify(pk)
-    not_null = setify(not_null)
-    defaults = defaults or {}
-
-    cols = [
-        _column(
-            name,
-            typ,
-            primary=name in pk,
-            nullable=name not in not_null,
-            default=defaults.get(name, MISSING),
-        )
-        for name, typ in columns.items()
-    ]
-
+    if pk is None: pk = "id" if "id" in columns else next(iter(columns))
+    cols = _columns(columns.items(), pk, not_null, defaults)
     if self.table.name in self.db.meta.tables: self.db.meta.remove(self.table)
 
     new_tbl = sa.Table(self.table.name, self.db.meta, *cols, extend_existing=True)
@@ -555,20 +521,30 @@ def _obj_to_dict(obj):
 
 
 def _process_row(row):
-    row = _obj_to_dict(row)
-    if not row: return {}
-    res = {}
-    for k, v in row.items():
-        if v is UNSET: continue
-        if isinstance(v, Enum): v = v.value
-        res[k] = v
-    return res
+    return {k:v.value if isinstance(v, Enum) else v for k,v in _obj_to_dict(row).items() if v is not UNSET}
 
 
 def _row_to_obj(self, row, as_cls=True):
     if row is None: return {}
     data = row._asdict() if hasattr(row, "_asdict") else dict(row)
     return self.cls(**data) if as_cls and self.cls else data
+
+
+@patch
+def _write_one(self:DBTable, stmt):
+    row = self.conn.execute(stmt.returning(*self.table.columns)).one_or_none()
+    if row is None:
+        self.conn.rollback()
+        raise NotFoundError()
+    self.conn.commit()
+    return _row_to_obj(self, row)
+
+
+@patch
+def _write_many(self:DBTable, stmt, params=None):
+    rows = self.conn.execute(stmt.returning(*self.table.columns), params).all()
+    self.conn.commit()
+    return [_row_to_obj(self, row) for row in rows]
 
 
 # %% #9f0c7796
@@ -593,16 +569,9 @@ def insert(
     **kwargs,
 ) -> Any:
     "Insert an object into this table, and return it"
-    record = _process_row(record)
-    record = {**record, **kwargs}
+    record = _process_row(record) | kwargs
     if not record: return {}
-    record = {**record, **self.xtra_id}
-    result = self.conn.execute(
-        sa.insert(self.table).values(**record).returning(*self.table.columns)
-    )
-    row = result.one()
-    self.conn.commit()
-    return _row_to_obj(self, row)
+    return self._write_one(self.table.insert().values(record | self.xtra_id))
 
 
 # %% #367b8d35
@@ -631,63 +600,31 @@ def insert_all(
     xtra: dict | None = None,
     **kwargs,
 ) -> "DBTable":
-    if records is None: records = []
-    if not xtra: xtra = getattr(self, "xtra_id", {})
-    recs = []
-    for o in list(records):
-        row = _process_row(o)
-        if not row: continue
-        recs.append({**row, **xtra})
-    if not recs:
-        self.result = []
-        return self
-    stmt = sa.insert(self.table).returning(*self.table.columns)
-    result = self.conn.execute(stmt, recs)
-    rows = result.fetchall()
-    self.conn.commit()
-    self.result = [_row_to_obj(self, r) for r in rows]
+    if records is None: records = ()
+    xtra = xtra or self.xtra_id
+    recs = [row | xtra for o in records if (row:=_process_row(o))]
+    self.result = self._write_many(self.table.insert(), recs) if recs else []
     return self
 
 
 # %% #e03a5c0a
 def _bind_where(where, where_args):
-    if not where_args: return where, {}
     if isinstance(where_args, dict): return where, where_args
-    if not where: return where, {}
-    params = {}
-    if "?" in where:
-        for i, v in enumerate(where_args):
-            key = f"param_{i}"
-            where = where.replace("?", f":{key}", 1)
-            params[key] = v
-        return where, params
-    for i, v in enumerate(where_args):
-        params[f"param_{i}"] = v
+    params = {f"param_{i}": v for i,v in enumerate(where_args or ())}
+    for k in params: where = where.replace("?", f":{k}", 1)
     return where, params
 
 
 # %% #629236e2
-def _where(
-    where: Optional[str] = None,
-    where_args: Optional[Union[Iterable, dict]] = None,
-    xtra: Optional[str] = None,
-    **kw,
-):
-    if xtra:
-        xw = " and ".join(f'"{k}" = :xtra_{k}' for k in xtra.keys())
-        where = f"{xw} and {where}" if where else xw
-        kw = {**kw, **{f"xtra_{k}": v for k, v in xtra.items()}}
-    params = {}
-    if isinstance(where_args, dict):
-        params = {**where_args, **kw}
-        where, params = _bind_where(where, params)
-    elif where_args is None:
-        params = kw
-        where, params = _bind_where(where, params)
-    else:
-        where, params = _bind_where(where, where_args)
-        params = {**params, **kw}
-    return sa.text(where).bindparams(**params)
+@patch
+def _where(self:DBTable, stmt, where, where_args, xtra, kw):
+    xtra = xtra or self.xtra_id
+    if xtra: stmt = stmt.filter_by(**xtra)
+    if not where: return stmt
+    where, params = _bind_where(where, where_args)
+    if xtra: where = f"({where})"
+    binds = [sa.bindparam(k, v, unique=True) for k,v in (params|kw).items()]
+    return stmt.where(sa.text(where).bindparams(*binds))
 
 
 # %% #6b415f54
@@ -699,7 +636,7 @@ def count_where(
     **kw,
 ) -> int:
     stmt = sa.select(sa.func.count()).select_from(self.table)
-    if where: stmt = stmt.where(_where(where, where_args, **kw))
+    stmt = self._where(stmt, where, where_args, kw.pop('xtra', None), kw)
     return int(self.conn.execute(stmt).scalar_one())
 
 
@@ -732,7 +669,7 @@ def rows_where(
     else:
         columns = [sa.text(col.strip()) for col in select.split(",")]
         query = sa.select(*columns).select_from(self.table)
-    if where or xtra or kw: query = query.where(_where(where, where_args, xtra or getattr(self, "xtra_id", {}), **kw))
+    query = self._where(query, where, where_args, xtra, kw)
     if order_by: query = query.order_by(sa.text(order_by))
     if limit is not None: query = query.limit(limit)
     if offset is not None: query = query.offset(offset)
@@ -753,17 +690,8 @@ def pks_and_rows_where(
     xtra: dict | None = None,
     **kw,
 ) -> Generator[Tuple[Any, Dict], None, None]:
-    for row in self.rows_where(
-        where=where,
-        where_args=where_args,
-        order_by=order_by,
-        limit=limit,
-        offset=offset,
-        select=select,
-        xtra=xtra,
-        **kw,
-    ):
-        pk_cols = [c.name for c in self.table.primary_key]
+    pk_cols = _pk_names(self)
+    for row in self.rows_where(where, where_args, order_by, select, limit, offset, xtra, **kw):
         pk = tuple(row[o] for o in pk_cols)
         pk = pk[0] if len(pk) == 1 else pk
         yield pk, row
@@ -790,7 +718,7 @@ def __call__(
 ):  # Combined with `where_args`
     "Result of `select` query on the table. Returns list of returned objects."
     f = self.pks_and_rows_where if with_pk else self.rows_where
-    res = f(where=where, where_args=where_args, order_by=order_by, limit=limit, offset=offset, select=select, xtra=xtra or getattr(self, "xtra_id", {}), **kw)
+    res = f(where, where_args, order_by, select, limit, offset, xtra, **kw)
     if as_cls and self.cls:
         if with_pk: res = ((k, self.cls(**v)) for k, v in res)
         else: res = (self.cls(**o) for o in res)
@@ -817,13 +745,11 @@ def v(self: Database): return _ViewsGetter(self)
 
 # %% #38f4dc69
 @patch
-def _pk_where(self: DBTable, meth, key):
+def _pk_where(self:DBTable, stmt, key, xtra=None):
+    cols = self.table.primary_key
     if not isinstance(key, (tuple, list)): key = (key,)
-    if isinstance(key, list): key = tuple(key)
-    xtra = self.xtra_id
-    pkv = zip(self.pks, key + tuple(xtra.values()))
-    cond = sa.and_(*[col == val for col, val in pkv])
-    return getattr(self.table, meth)().where(cond)
+    if not cols or len(cols)!=len(key): raise NotFoundError(f"Need {len(cols)} pk")
+    return stmt.where(*(col==val for col,val in zip(cols,key))).filter_by(**(xtra or self.xtra_id))
 
 
 # %% #1fb0bdde
@@ -840,13 +766,7 @@ def get(
     default: Any = UNSET,
 ) -> Any:
     "Get item with PK `key`"
-    if not isinstance(pk_values, (list, tuple)): pk_values = [pk_values]
-    xtra = xtra or getattr(self, "xtra_id", {})
-    vals = list(pk_values) + list(xtra.values())
-    cols = list(self.table.primary_key.columns) + [self.table.c[k] for k in xtra.keys()]
-    if len(cols) != len(vals): raise NotFoundError(f"Need {len(cols)} pk")
-    cond = sa.and_(*[col == val for col, val in zip(cols, vals)])
-    qry = sa.select(self.table).where(cond)
+    qry = self._pk_where(self.table.select(), pk_values, xtra)
     result = self.conn.execute(qry).first()
     if not result:
         if default is UNSET: raise NotFoundError()
@@ -894,19 +814,11 @@ def update(
     xtra: dict | None = None,
     **kwargs,
 ) -> Any:
-    d = _process_row(updates or {})
-    d = {**d, **kwargs, **(xtra or getattr(self, "xtra_id", {}))}
+    d = _process_row(updates) | kwargs | (xtra or self.xtra_id)
     if not d: return {}
     if pk_values is None: pk_values = [d[o.name] for o in self.table.primary_key]
-    else: pk_values = listify(pk_values)
-    qry = self._pk_where("update", pk_values).values(**d).returning(*self.table.columns)
-    result = self.conn.execute(qry)
-    if (row := result.one_or_none()) is None:
-        self.conn.rollback()
-        raise NotFoundError()
-
-    self.conn.commit()
-    return _row_to_obj(self, row)
+    stmt = self._pk_where(self.table.update(), pk_values, xtra)
+    return self._write_one(stmt.values(d))
 
 # %% #433e6a31
 @patch
@@ -919,44 +831,16 @@ def update_where(
     **kw,
 ) -> list:
     "Update rows matching `where` with `updates`. Returns updated rows."
-    stmt = self.table.update().values(**updates)
-    if where: stmt = stmt.where(_where(where, where_args, xtra or getattr(self, "xtra_id", {}), **kw))
-    rows = self.conn.execute(stmt.returning(*self.table.columns)).fetchall()
-    self.conn.commit()
-    return [_row_to_obj(self, r) for r in rows]
-
-
-# %% #d2106980
-@patch
-def update_where(
-    self: DBTable,
-    updates: dict,
-    where: str | None = None,
-    where_args: dict | Iterable | None = None,
-    xtra: dict | None = None,
-    **kw,
-) -> list:
-    "Update rows matching `where` with `updates`. Returns updated rows."
-    stmt = self.table.update().values(**updates)
-    if where:
-        stmt = stmt.where(
-            _where(where, where_args, xtra or getattr(self, "xtra_id", {}), **kw)
-        )
-    rows = self.conn.execute(stmt.returning(*self.table.columns)).fetchall()
-    self.conn.commit()
-    return [_row_to_obj(self, r) for r in rows]
+    xtra = xtra or self.xtra_id
+    stmt = self.table.update().values({k:xtra.get(k,v) for k,v in updates.items()})
+    return self._write_many(self._where(stmt, where, where_args, xtra, kw))
 
 
 # %% #941defca
 @patch
 def delete(self: DBTable, key):
     "Delete item with PK `key` and return the deleted object"
-    result = self.conn.execute(
-        self._pk_where("delete", key).returning(*self.table.columns)
-    )
-    row = result.one()
-    self.conn.commit()
-    return _row_to_obj(self, row)
+    return self._write_one(self._pk_where(self.table.delete(), key))
 
 
 # %% #06a6e82c
@@ -969,10 +853,7 @@ def delete_where(
     **kw,
 ):
     stmt = self.table.delete()
-    if where: stmt = stmt.where(_where(where, where_args, xtra or getattr(self, "xtra_id", {}), **kw))
-    rows = self.conn.execute(stmt.returning(*self.table.columns)).fetchall()
-    self.conn.commit()
-    return [_row_to_obj(self, r) for r in rows]
+    return self._write_many(self._where(stmt, where, where_args, xtra, kw))
 
 
 # %% #26b84e35
@@ -1036,7 +917,8 @@ def _get_migrations(mdir):
 def migrate(self:Database, mdir):
     if '_meta' not in self.t: self._add_meta()
     cver = self.version
-    for v, p in _get_migrations(mdir)[self.version:]:
+    for v, p in _get_migrations(mdir):
+        if v <= cver: continue
         try:
             if p.suffix == '.sql':
                 for stmt in filter(str.strip, sqlparse.split(p.read_text())): self.execute(sa.text(stmt))
@@ -1045,11 +927,10 @@ def migrate(self:Database, mdir):
             self.version = v
             self.conn.commit()
             print(f"Applied migration {v}: {p.name}")
-        except Exception as e:
+        except Exception:
             self.conn.rollback()
-            raise e
+            raise
     self.conn.commit()
-    cls_map = {nm: tbl.cls for nm, tbl in self._tables.items() if tbl.cls}
     self._tables.clear()
     self.meta.clear()
     self.meta.reflect(bind=self.engine)
