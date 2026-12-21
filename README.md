@@ -276,15 +276,7 @@ album()
 
 ## Core design
 
-The following methods accept `**kwargs`, passing them along to the first `dict` param:
-
-- `create`
-- `transform`
-- `transform_sql`
-- `update`
-- `insert`
-- `upsert`
-- `lookup`
+Table methods `create`, `insert`, `update`, `upsert` and `lookup` merge extra keyword arguments into the first dictionary argument. These keywords name columns. For example, `insert(replace=True)` sets a column named `replace`. It doesn't replace an existing row.
 
 We can access a table that doesn't actually exist yet:
 

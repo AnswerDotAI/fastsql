@@ -10,7 +10,7 @@ __all__ = ['DEFAULT', 'Default', 'Database', 'DBTable', 'database', 'all_dcs', '
 from dataclasses import dataclass, is_dataclass, MISSING, fields, field, make_dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional, Union, Iterable, Generator, List, Tuple, Dict, get_args
+from typing import Any, Optional, Union, Iterable, Generator, Tuple, Dict, get_args
 
 from sqlalchemy.orm import Session
 from fastcore.utils import *
@@ -219,13 +219,7 @@ def get_tables(self: Database, glb):
 
 # %% #26902581
 @patch
-def lookup(
-    self: DBTable,
-    lookup_values: Dict[str, Any],
-    extra_values: Dict[str, Any] | None = None,
-    pk: str | None = "id",
-    **kwargs,
-):
+def lookup(self: DBTable, lookup_values: Dict[str, Any], extra_values: Dict[str, Any] | None = None, **kwargs):
     if not lookup_values: lookup_values = {}
     lookup_values = {**lookup_values, **kwargs}
     if not lookup_values: return {}
@@ -242,23 +236,7 @@ def _pk_names(self):
 
 # %% #cfe5456b
 @patch
-def upsert(
-    self: DBTable,
-    record: Any = None,
-    pk=DEFAULT,
-    foreign_keys=DEFAULT,
-    column_order: Union[List[str], Default, None] = DEFAULT,
-    not_null: Union[Iterable[str], Default, None] = DEFAULT,
-    defaults: Union[Dict[str, Any], Default, None] = DEFAULT,
-    hash_id: Union[str, Default] | None = DEFAULT,
-    hash_id_columns: Union[Iterable[str], Default, None] = DEFAULT,
-    alter: Union[bool, Default] | None = DEFAULT,
-    extracts: Union[Dict[str, str], List[str], Default, None] = DEFAULT,
-    conversions: Union[Dict[str, str], Default, None] = DEFAULT,
-    columns: Union[Dict[str, Any], Default, None] = DEFAULT,
-    strict: Union[bool, Default] | None = DEFAULT,
-    **kwargs,
-) -> Any:
+def upsert(self: DBTable, record: Any = None, pk=DEFAULT, **kwargs) -> Any:
     record = _process_row(record) | kwargs
     if not record: return {}
     if pk == DEFAULT: pk = _pk_names(self)
@@ -275,6 +253,7 @@ def upsert(
         ins = dialect_insert(self.table).values(**record)
         scope = self.table.select().filter_by(**self.xtra_id).whereclause
         return self._write_one(ins.on_conflict_do_update(index_elements=pk, set_=record, where=scope))
+    if self.xtra_id: raise NotImplementedError(f"{dialect} does not support scoped upserts")
     if dialect in ("mysql", "mariadb"):
         from sqlalchemy.dialects.mysql import insert as dialect_insert
 
@@ -347,25 +326,7 @@ def _columns(items, pk, not_null, defaults):
 
 # %% #78b0e411
 @patch
-def create(
-    self: Database,
-    cls: type,
-    pk="id",
-    name: str | None = None,
-    foreign_keys=None,
-    defaults=None,
-    column_order=None,
-    not_null=None,
-    hash_id=None,
-    hash_id_columns=None,
-    extracts=None,
-    if_not_exists=False,
-    replace=False,
-    ignore=True,
-    transform=False,
-    strict=False,
-    constraints=None,
-):
+def create(self: Database, cls: type, pk="id", name: str | None = None, *, defaults=None, not_null=None, constraints=None):
     "Get a table object, creating in DB if needed"
     flexiclass(cls)
     if name is None: name = camel2snake(cls.__name__)
@@ -480,18 +441,9 @@ def create(
     self: DBTable,
     columns: Dict[str, Any] = None,
     pk: Any = None,
-    foreign_keys=None,
-    column_order: Optional[List[str]] = None,
+    *,
     not_null: Optional[Iterable[str]] = None,
     defaults: Optional[Dict[str, Any]] = None,
-    hash_id: str | None = None,
-    hash_id_columns: Optional[Iterable[str]] = None,
-    extracts: Union[Dict[str, str], List[str], None] = None,
-    if_not_exists: bool = False,
-    replace: bool = False,
-    ignore: bool = False,
-    transform: bool = False,
-    strict: bool = False,
     **kwargs,
 ):
     "Create table from column definitions passed as kwargs or columns dict"
@@ -549,25 +501,7 @@ def _write_many(self:DBTable, stmt, params=None):
 
 # %% #9f0c7796
 @patch
-def insert(
-    self: DBTable,
-    record: Dict[str, Any] = None,
-    pk=DEFAULT,
-    foreign_keys=DEFAULT,
-    column_order: Union[List[str], Default, None] = DEFAULT,
-    not_null: Union[Iterable[str], Default, None] = DEFAULT,
-    defaults: Union[Dict[str, Any], Default, None] = DEFAULT,
-    hash_id: Union[str, Default, None] = DEFAULT,
-    hash_id_columns: Union[Iterable[str], Default, None] = DEFAULT,
-    alter: Union[bool, Default, None] = DEFAULT,
-    ignore: Union[bool, Default, None] = DEFAULT,
-    replace: Union[bool, Default, None] = DEFAULT,
-    extracts: Union[Dict[str, str], List[str], Default, None] = DEFAULT,
-    conversions: Union[Dict[str, str], Default, None] = DEFAULT,
-    columns: Union[Dict[str, Any], Default, None] = DEFAULT,
-    strict: Union[bool, Default, None] = DEFAULT,
-    **kwargs,
-) -> Any:
+def insert(self: DBTable, record: Dict[str, Any] = None, **kwargs) -> Any:
     "Insert an object into this table, and return it"
     record = _process_row(record) | kwargs
     if not record: return {}
@@ -576,30 +510,7 @@ def insert(
 
 # %% #367b8d35
 @patch
-def insert_all(
-    self: DBTable,
-    records: Iterable | None = None,
-    pk=DEFAULT,
-    foreign_keys=DEFAULT,
-    column_order: Union[List[str], Default, None] = DEFAULT,
-    not_null: Union[Iterable[str], Default, None] = DEFAULT,
-    defaults: Union[Dict[str, Any], Default, None] = DEFAULT,
-    batch_size=DEFAULT,
-    hash_id: Union[str, Default, None] = DEFAULT,
-    hash_id_columns: Union[Iterable[str], Default, None] = DEFAULT,
-    alter: Union[bool, Default, None] = DEFAULT,
-    ignore: Union[bool, Default, None] = DEFAULT,
-    replace: Union[bool, Default, None] = DEFAULT,
-    truncate=False,
-    extracts: Union[Dict[str, str], List[str], Default, None] = DEFAULT,
-    conversions: Union[Dict[str, str], Default, None] = DEFAULT,
-    columns: Union[Dict[str, Any], Default, None] = DEFAULT,
-    strict: Union[bool, Default, None] = DEFAULT,
-    upsert: bool = False,
-    analyze: bool = False,
-    xtra: dict | None = None,
-    **kwargs,
-) -> "DBTable":
+def insert_all(self: DBTable, records: Iterable | None = None, *, xtra: dict | None = None) -> "DBTable":
     if records is None: records = ()
     xtra = xtra or self.xtra_id
     recs = [row | xtra for o in records if (row:=_process_row(o))]
@@ -809,8 +720,7 @@ def update(
     self: DBTable,
     updates: dict | None = None,
     pk_values: list | tuple | str | int | float | None = None,
-    alter: bool = False,
-    conversions: dict | None = None,
+    *,
     xtra: dict | None = None,
     **kwargs,
 ) -> Any:
