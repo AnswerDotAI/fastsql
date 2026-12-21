@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.1.3
+
+### Bug Fixes
+
+- Fix scoped reads and writes ([#31](https://github.com/AnswerDotAI/fastsql/pull/31)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.1.2
 
 ### New Features
@@ -56,4 +63,3 @@
 ## 2.0.0
 
 - Init release of v2, supporting the MiniDataAPI spec
-
