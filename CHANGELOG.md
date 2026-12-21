@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.1.4
+
+### Breaking Changes
+
+- Remove ignored table options and reject unsupported scoped upserts ([#32](https://github.com/AnswerDotAI/fastsql/pull/32)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.1.3
 
 ### Bug Fixes
