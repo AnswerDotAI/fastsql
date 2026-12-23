@@ -239,60 +239,35 @@ def _pk_names(self):
 def upsert(self: DBTable, record: Any = None, pk=DEFAULT, **kwargs) -> Any:
     record = _process_row(record) | kwargs
     if not record: return {}
-    if pk == DEFAULT: pk = _pk_names(self)
-    if isinstance(pk, str): pk = [pk]
-    missing = [k for k in pk if k not in record]
-    if missing: raise MissingPrimaryKey()
-    record = {**record, **self.xtra_id}
+    if pk is DEFAULT: pk = _pk_names(self)
+    elif isinstance(pk, str): pk = [pk]
+    if any(k not in record for k in pk): raise MissingPrimaryKey()
+    record |= self.xtra_id
     dialect = self.db.engine.dialect.name
-    if dialect in ("sqlite", "postgresql"):
-        if dialect == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as dialect_insert
-        else:
-            from sqlalchemy.dialects.postgresql import insert as dialect_insert
-        ins = dialect_insert(self.table).values(**record)
+    if dialect in ('sqlite', 'postgresql'):
+        if dialect == 'sqlite': from sqlalchemy.dialects.sqlite import insert
+        else: from sqlalchemy.dialects.postgresql import insert
+        ins = insert(self.table).values(record)
         scope = self.table.select().filter_by(**self.xtra_id).whereclause
         return self._write_one(ins.on_conflict_do_update(index_elements=pk, set_=record, where=scope))
     if self.xtra_id: raise NotImplementedError(f"{dialect} does not support scoped upserts")
-    if dialect in ("mysql", "mariadb"):
-        from sqlalchemy.dialects.mysql import insert as dialect_insert
-
-        ins = dialect_insert(self.table).values(**record)
-        stmt = ins.on_duplicate_key_update(**record)
-        result = self.conn.execute(stmt)
+    key = [record[k] for k in pk]
+    if dialect in ('mysql', 'mariadb'):
+        from sqlalchemy.dialects.mysql import insert
+        ins = insert(self.table).values(record)
+        result = self.conn.execute(ins.on_duplicate_key_update(**record))
         self.conn.commit()
-        try:
-            row = result.one()
-            return _row_to_obj(self, row)
-        except Exception:
-            return self.get([record[k] for k in pk])
-    existing = None
-    try:
-        existing = self.get([record[k] for k in pk])
-    except NotFoundError:
-        pass
-    if existing: return self.update(record)
-    return self.insert(record)
+        return _row_to_obj(self, result.one()) if result.returns_rows else self.get(key)
+    return self.update(record) if key in self else self.insert(record)
 
 
 # %% #a99b81dd
-def _is_enum(o):
-    return isinstance(o, type) and issubclass(o, Enum)
-
-
-def _enum_types(e):
-    return {type(v.value) for v in e}
-
-
-def _parse_typ(t):
-    if not (_args := get_args(t)): return t
-    return first(_args, bool)
-
-
 def get_typ(t):
-    "Get the underlying type."
-    t = _parse_typ(t)
-    if _is_enum(t) and len(types := _enum_types(t)) == 1: return first(types)
+    "Return the first type argument, or the shared value type for an enum."
+    if args := get_args(t): t = first(args, bool)
+    if isinstance(t, type) and issubclass(t, Enum):
+        types = {type(v.value) for v in t}
+        if len(types) == 1: return first(types)
     return t
 
 
@@ -306,22 +281,16 @@ _type_map = {
 }
 
 
-def _sa_type(typ):
-    typ = get_typ(typ)
-    if typ in _type_map: return _type_map[typ]
-    return sa.String
+def _sa_type(typ): return _type_map.get(get_typ(typ), sa.String)
 
 
 # %% #0be26af5
-def _column(name, typ, primary=False, nullable=True, default=MISSING):
-    args = {}
-    if default is not MISSING and default is not UNSET: args["default"] = default
-    return sa.Column(name, _sa_type(typ), primary_key=primary, nullable=nullable, **args)
-
-
 def _columns(items, pk, not_null, defaults):
-    pk, not_null, defaults = listify(pk), setify(not_null), defaults or {}
-    return [_column(k, typ, primary=k in pk, nullable=k not in not_null, default=defaults.get(k, MISSING)) for k,typ in items]
+    pk,not_null,defaults = setify(pk),setify(not_null),defaults or {}
+    for name,typ in items:
+        default = defaults.get(name, MISSING)
+        args = {} if default is MISSING or default is UNSET else dict(default=default)
+        yield sa.Column(name, _sa_type(typ), primary_key=name in pk, nullable=name not in not_null, **args)
 
 
 # %% #78b0e411
@@ -726,7 +695,7 @@ def update(
 ) -> Any:
     d = _process_row(updates) | kwargs | (xtra or self.xtra_id)
     if not d: return {}
-    if pk_values is None: pk_values = [d[o.name] for o in self.table.primary_key]
+    if pk_values is None: pk_values = [d[k] for k in _pk_names(self)]
     stmt = self._pk_where(self.table.update(), pk_values, xtra)
     return self._write_one(stmt.values(d))
 
