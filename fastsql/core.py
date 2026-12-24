@@ -165,7 +165,6 @@ def _get_flds(tbl):
 def _dataclass(self: DBTable, store=True, suf="") -> type:
     "Create a `dataclass` with the types and defaults of this table"
     res = make_dataclass(self.table.name.title() + suf, _get_flds(self.table))
-    flexiclass(res)
     if store:
         self.cls = res
     return res
