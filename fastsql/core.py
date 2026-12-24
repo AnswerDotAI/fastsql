@@ -183,15 +183,13 @@ def create_mod(db, mod_fn, with_views=False, store=True, suf=""):
     "Create module for dataclasses for `db`"
     mod_fn = str(mod_fn)
     if not mod_fn.endswith(".py"): mod_fn += ".py"
-    dcs = all_dcs(db, with_views, store=store, suf=suf)
-    strlist = ", ".join([f'"{o.__name__}"' for o in dcs])
+    dcs = all_dcs(db, with_views, store, suf)
     with open(mod_fn, "w") as f:
-        print(f"__all__ = [{strlist}]", file=f)
+        print("__all__ =", [o.__name__ for o in dcs], file=f)
         print("from dataclasses import dataclass", file=f)
         print("from fastsql.core import UNSET", file=f)
         print("import datetime, decimal", file=f)
-        for o in dcs:
-            print(dataclass_src(o), file=f)
+        for o in dcs: print(dataclass_src(o), file=f)
 
 
 # %% #8731cfb3
