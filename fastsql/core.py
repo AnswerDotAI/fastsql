@@ -736,17 +736,12 @@ def delete_where(
 @patch
 def __contains__(
     self: DBTable,
-    pk_values: Union[
-        list, tuple, str, int
-    ],  # A single value, or a tuple of values for tables that have a compound primary key
+    pk_values: list|tuple|str|int,  # A single value, or a tuple of values for tables that have a compound primary key
 ) -> bool:
     "Is the item with the specified primary key value in this table?"
-    if isinstance(pk_values, (str, int)): pk_values = (pk_values,)
-    try:
-        self[pk_values]
-        return True
-    except NotFoundError:
-        return False
+    try: stmt = self._pk_where(sa.select(1).select_from(self.table), pk_values)
+    except NotFoundError: return False
+    return self.conn.scalar(stmt) is not None
 
 # %% #642e636d
 @patch
