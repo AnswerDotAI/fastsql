@@ -11,7 +11,7 @@ license = "Apache-2.0"
 authors = [{name = "Jeremy Howard, Daniel Roy Greenfeld, and Answer.AI team", email = "info@answer.ai"}]
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
-dependencies = ['fastcore>=1.7.1', 'sqlalchemy', 'sqlparse']
+dependencies = ['fastcore>=2.3.40', 'sqlalchemy', 'sqlparse']
 version = "2.1.5"
 
 [project.urls]
