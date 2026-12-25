@@ -12,7 +12,7 @@ authors = [{name = "Jeremy Howard, Daniel Roy Greenfeld, and Answer.AI team", em
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
 dependencies = ['fastcore>=2.3.40', 'sqlalchemy', 'sqlparse']
-version = "2.1.5"
+version = "2.1.6"
 
 [project.urls]
 Repository = "https://github.com/answerdotai/fastsql"
