@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.1.5
+
+### Bug Fixes
+
+- Support table objects in membership checks and import generated field types ([#33](https://github.com/AnswerDotAI/fastsql/pull/33)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.1.4
 
 ### Breaking Changes
