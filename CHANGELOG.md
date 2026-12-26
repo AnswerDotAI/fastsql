@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.1.6
+
+### Bug Fixes
+
+- Honor bind parameters and result names in Connection.sql ([#34](https://github.com/AnswerDotAI/fastsql/pull/34)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.1.5
 
 ### Bug Fixes
