@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.1.7
+
+### Bug Fixes
+
+- Support quoted identifiers in table lookups and view creation ([#35](https://github.com/AnswerDotAI/fastsql/pull/35)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.1.6
 
 ### Bug Fixes
