@@ -86,8 +86,7 @@ class DBTable:
             return f"<Table {self.table.name} (does not exist yet)>"
         return f"<Table {self.table.name} ({', '.join(self.table.c.keys())})>"
 
-    def __str__(self):
-        return f'"{self.table.name}"'
+    def __str__(self): return _db.quote_ident(self.name)
 
     @property
     def conn(self):
@@ -179,12 +178,10 @@ Database.get_tables = _db.get_tables
 # %% #26902581
 @patch
 def lookup(self: DBTable, lookup_values: Dict[str, Any], extra_values: Dict[str, Any] | None = None, **kwargs):
-    if not lookup_values: lookup_values = {}
-    lookup_values = {**lookup_values, **kwargs}
+    lookup_values = {**(lookup_values or {}), **kwargs}
     if not lookup_values: return {}
-    where = " and ".join([f'"{k}" = :{k}' for k in lookup_values.keys()])
-    res = self(where=where, where_args=lookup_values, limit=2)
-    if res: return res[0]
+    stmt = self.table.select().filter_by(**self.xtra_id).filter_by(**lookup_values).limit(1)
+    if (row := self.conn.execute(stmt).first()) is not None: return _row_to_obj(self, row)
     data = {**lookup_values, **(extra_values or {})}
     return self.insert(data)
 
@@ -509,9 +506,10 @@ def create_view(
     self: Database, name: str, sql: str, ignore: bool = False, replace: bool = False
 ):
     "Create a view with the given name and SQL query"
-    if replace: self.execute(sa.text(f"DROP VIEW IF EXISTS {name}"))
+    ident = _db.quote_ident(name)
+    if replace: self.execute(sa.text(f"DROP VIEW IF EXISTS {ident}"))
     elif not ignore and name in self.view_names(): raise ValueError(f"View {name} already exists")
-    self.execute(sa.text(f"CREATE VIEW IF NOT EXISTS {name} AS {sql}"))
+    self.execute(sa.text(f"CREATE VIEW IF NOT EXISTS {ident} AS {sql}"))
     self.meta.reflect(bind=self.engine)
 
 # %% #0de5d1fc
